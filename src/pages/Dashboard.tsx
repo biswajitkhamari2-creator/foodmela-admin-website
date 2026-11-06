@@ -1,9 +1,11 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useCallback } from 'react';
 import { collection, onSnapshot, query, orderBy, limit } from 'firebase/firestore';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../firebase';
 import { tsToDate, fmtDateTime, formatOrderId } from '../utils/helpers';
 import { useCustomerNames, freshName } from '../hooks/useCustomerNames';
+import { subscribeUsers } from '../lib/usersStore';
+import { adminFetch } from '../utils/adminApi';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 interface OrderDoc extends Record<string, unknown> {
@@ -23,6 +25,28 @@ interface UserDoc extends Record<string, unknown> {
   role?: string;
   accountStatus?: string;
   approvalStatus?: string;
+}
+
+// GET /api/admin/attention — the backend's read-only feed of things that go
+// wrong silently. Built by the sweep in 3_Backend_API/server.js.
+interface AttentionResponse {
+  success: boolean;
+  attention?: number;
+  stuck?: {
+    id: string; orderId: string; stage: number; stageLabel: string;
+    customerName: string; phone: string; ageMin: number; lastAt: string;
+  }[];
+  orphanPayments?: { txnid: string; phone: string; amount: number; createdAt: string; ageMin: number }[];
+  pendingPayments?: number;
+  paymentErrors?: { at: string; source: string; txnid: string; message: string }[];
+}
+
+interface AlertItem {
+  icon: string;
+  text: string;
+  action: string;
+  to: string;
+  onClick?: () => void;
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -60,8 +84,8 @@ export default function Dashboard() {
   useEffect(() => {
     let usersData: UserDoc[] = [];
     let ordersData: OrderDoc[] = [];
-    const unsubUsers = onSnapshot(collection(db, 'users'), (snap) => {
-      usersData = snap.docs.map((d) => d.data() as UserDoc);
+    const unsubUsers = subscribeUsers((docs) => {
+      usersData = docs as UserDoc[];
       setUsers([...usersData]);
       setLoading(false);
     });
@@ -72,6 +96,42 @@ export default function Dashboard() {
     });
     return () => { unsubUsers(); unsubOrders(); };
   }, []);
+
+  // ── Backend attention feed ───────────────────────────────────────────────
+  // Paid-but-no-order sessions, orders stalled after acceptance, and recent
+  // payment-path errors. Firestore alone cannot show any of these — a session
+  // that never became an order has no document to listen to.
+  const [attention, setAttention] = useState<AttentionResponse | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+
+  const loadAttention = useCallback(async () => {
+    try {
+      const res = await adminFetch('/api/admin/attention');
+      if (!res.ok) return;
+      const data = (await res.json()) as AttentionResponse;
+      if (data && data.success) setAttention(data);
+    } catch { /* leave the panel as it was */ }
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const tick = () => { if (alive) void loadAttention(); };
+    tick();
+    // The backend sweep runs at most once every 5 minutes — a slow poll is plenty.
+    const t = setInterval(tick, 120000);
+    return () => { alive = false; clearInterval(t); };
+  }, [loadAttention]);
+
+  const reconfirm = useCallback(async (txnid: string) => {
+    setConfirming(txnid);
+    try {
+      // The existing status endpoint rebuilds the order from its draft. The
+      // backend sweep deliberately never creates one on its own.
+      await adminFetch(`/api/cashfree/status/${encodeURIComponent(txnid)}`);
+      await loadAttention();
+    } catch { /* the row stays until the next poll */ }
+    finally { setConfirming(null); }
+  }, [loadAttention]);
 
   // ── Derived metrics ──────────────────────────────────────────────────────
   const stats = useMemo(() => {
@@ -160,12 +220,40 @@ export default function Dashboard() {
 
   // Alerts
   const alerts = useMemo(() => {
-    const list: { icon: string; text: string; action: string; to: string }[] = [];
+    const list: AlertItem[] = [];
+    // Backend attention first — money already taken with no order behind it is
+    // the most urgent thing this page can report.
+    const orphans = attention?.orphanPayments ?? [];
+    orphans.slice(0, 3).forEach((o) => {
+      list.push({
+        icon: '🚨',
+        text: `₹${Math.round(o.amount)} paid but no order — ${o.phone || o.txnid}, ${o.ageMin} min ago`,
+        action: confirming === o.txnid ? 'Confirming…' : 'Confirm & create',
+        to: '',
+        onClick: () => void reconfirm(o.txnid),
+      });
+    });
+    if (orphans.length > 3) {
+      list.push({ icon: '🚨', text: `+${orphans.length - 3} more paid-but-no-order session${orphans.length - 3 > 1 ? 's' : ''}`, action: 'View payments', to: '/payments' });
+    }
+    const stuck = attention?.stuck ?? [];
+    if (stuck.length > 0) {
+      list.push({
+        icon: '⏱',
+        text: `${stuck.length} order${stuck.length > 1 ? 's' : ''} stuck after acceptance — oldest ${stuck[0].ageMin} min (#${formatOrderId(stuck[0].orderId)})`,
+        action: 'View orders',
+        to: '/orders',
+      });
+    }
     if (stats.pendingApprovals > 0) list.push({ icon: '⚠', text: `${stats.pendingApprovals} delivery partner${stats.pendingApprovals > 1 ? 's' : ''} awaiting approval`, action: 'Review', to: '/approvals' });
     if (stats.pending > 0) list.push({ icon: '◷', text: `${stats.pending} order${stats.pending > 1 ? 's' : ''} currently unassigned`, action: 'View orders', to: '/orders' });
     if (stats.cancelled > 0 && stats.cancelled / Math.max(1, stats.totalOrders) > 0.15) list.push({ icon: '✕', text: `${stats.cancelled} cancelled orders — review required`, action: 'View', to: '/orders' });
+    const errs = attention?.paymentErrors ?? [];
+    if (errs.length > 0) {
+      list.push({ icon: '⚠', text: `${errs.length} recent payment error${errs.length > 1 ? 's' : ''} (${errs[0].source})`, action: 'View payments', to: '/payments' });
+    }
     return list;
-  }, [stats]);
+  }, [stats, attention, confirming, reconfirm]);
 
   if (loading) {
     return (
@@ -455,7 +543,7 @@ export default function Dashboard() {
           ) : (
             <div className="dash-alerts">
               {alerts.map((a, i) => (
-                <div key={i} className="dash-alert" onClick={() => nav(a.to)}>
+                <div key={i} className="dash-alert" onClick={() => (a.onClick ? a.onClick() : nav(a.to))}>
                   <span className="dash-alert-icon">{a.icon}</span>
                   <span className="dash-alert-text">{a.text}</span>
                   <span className="dash-alert-action">{a.action} →</span>

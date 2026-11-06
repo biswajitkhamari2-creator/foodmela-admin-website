@@ -1,13 +1,18 @@
 import { useEffect, useState, useMemo } from 'react';
 import { collection, query, orderBy, onSnapshot, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp, addDoc, type Timestamp } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { compressImage, UPLOAD_CACHE_CONTROL } from '../utils/imageCompress';
 import { db, storage } from '../firebase';
 
 // Firebase Storage upload — no external API key, admin session se direct.
 async function uploadBannerImage(file: File): Promise<string> {
-  const ext = (file.name.split('.').pop() || 'png').toLowerCase().slice(0, 4).replace(/[^a-z0-9]/g, '') || 'png';
+  const out = await compressImage(file);
+  const ext = (out.name.split('.').pop() || 'png').toLowerCase().slice(0, 4).replace(/[^a-z0-9]/g, '') || 'png';
   const path = `ai_banners/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const snap = await uploadBytes(ref(storage, path), file, { contentType: file.type || 'image/png' });
+  const snap = await uploadBytes(ref(storage, path), out, {
+    contentType: out.type || 'image/png',
+    cacheControl: UPLOAD_CACHE_CONTROL,
+  });
   return getDownloadURL(snap.ref);
 }
 

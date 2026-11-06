@@ -333,7 +333,7 @@ function InvoicePreview({ order: o, customerName, onClose }: { order: OrderRecor
             </div>
             <div className="inv-box right-box">
               <div className="inv-label">Issued By:</div>
-              <div className="inv-name">FoodMela Online Logistics</div>
+              <div className="inv-name">FoodMela Delivery</div>
               <div className="inv-addr">Birmaharajpur, Subarnapur, Odisha - 767018</div>
               <div className="inv-phone">Helpline: +91 8144503650</div>
             </div>

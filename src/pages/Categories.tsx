@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc, serverTimestamp, addDoc } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { compressImage, UPLOAD_CACHE_CONTROL } from '../utils/imageCompress';
 import { db, storage } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { EmptyState, Toast, ConfirmDialog } from '../components/UI';
@@ -32,9 +33,13 @@ const emptyForm = {
 };
 
 async function uploadCategoryLogo(file: File): Promise<string> {
-  const ext = (file.name.split('.').pop() || 'png').toLowerCase().slice(0, 4).replace(/[^a-z0-9]/g, '') || 'png';
+  const out = await compressImage(file);
+  const ext = (out.name.split('.').pop() || 'png').toLowerCase().slice(0, 4).replace(/[^a-z0-9]/g, '') || 'png';
   const path = `category_logos/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const snap = await uploadBytes(ref(storage, path), file, { contentType: file.type || 'image/png' });
+  const snap = await uploadBytes(ref(storage, path), out, {
+    contentType: out.type || 'image/png',
+    cacheControl: UPLOAD_CACHE_CONTROL,
+  });
   return getDownloadURL(snap.ref);
 }
 

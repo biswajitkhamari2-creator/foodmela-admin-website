@@ -11,6 +11,14 @@ const BACKEND_BASE =
   (import.meta.env.VITE_BACKEND_URL as string | undefined)?.replace(/\/$/, '')
   ?? 'https://foodmela.online';
 
+// The kitchen every delivery distance is measured from: Birmaharajpur town,
+// Odisha 767018. It is NOT 20.8747,84.0734 — Google labels that point
+// Krushnapali, 3.96 km away, and using it put the kitchen marker in the wrong
+// village and inflated every delivery price. These are only fallbacks for when
+// app_settings/fees has no hub yet, but pressing Save writes whatever is in the
+// field, so a stale default here would overwrite the correct hub in Firestore.
+const DEFAULT_HUB = { lat: 20.8681552, lng: 84.0458176 };
+
 export default function Settings() {
   const { adminName, user } = useAuth();
   const [enabled, setEnabled] = useState(false);
@@ -24,8 +32,12 @@ export default function Settings() {
   const [reviewerSaving, setReviewerSaving] = useState(false);
   // ── Server-driven fee controls (app_settings/fees) ──
   // App + website read these live; hardcoded values are only fallback.
-  const [fees, setFees] = useState({ baseFee: '12', perKm: '2', freeAbove: '249', platformFee: '10', smallOrderFee: '20', smallOrderBelow: '100', lunchSurge: '5', dinnerSurge: '5', nightSurge: '5' });
+  const [fees, setFees] = useState({ baseFee: '12', perKm: '2', freeAbove: '249', platformFee: '10', smallOrderFee: '20', smallOrderBelow: '100', lunchSurge: '5', dinnerSurge: '5', nightSurge: '5', maxDeliveryKm: '10', roadFactor: '1.35', hubLat: String(DEFAULT_HUB.lat), hubLng: String(DEFAULT_HUB.lng), requireLocationForPayment: false });
   const [feesSaving, setFeesSaving] = useState(false);
+
+  // ── Product badge controls (app_settings/badges) ──
+  const [badgeCfg, setBadgeCfg] = useState({ newBadgeDays: '14' });
+  const [badgeSaving, setBadgeSaving] = useState(false);
 
   // ── Festival Theme (app_settings/festival_theme) ──
   // Customer App home banner + one-time blast. Save → phone par turant live.
@@ -180,7 +192,26 @@ export default function Settings() {
           lunchSurge: String(d.lunchSurge ?? 5),
           dinnerSurge: String(d.dinnerSurge ?? 5),
           nightSurge: String(d.nightSurge ?? 5),
+          // Distance-engine controls: the server reads these same keys, so a
+          // change here takes effect on the next delivery quote with no deploy.
+          maxDeliveryKm: String(d.maxDeliveryKm ?? 10),
+          roadFactor: String(d.roadFactor ?? 1.35),
+          hubLat: String(d.hubLat ?? DEFAULT_HUB.lat),
+          hubLng: String(d.hubLng ?? DEFAULT_HUB.lng),
+          requireLocationForPayment: d.requireLocationForPayment === true,
         });
+      }
+    }, () => {});
+    return () => unsub();
+  }, []);
+
+  // Product badge settings — live from Firestore app_settings/badges.
+  // A missing doc means the app falls back to its own default of 14 days.
+  useEffect(() => {
+    const unsub = onSnapshot(doc(db, 'app_settings', 'badges'), (snap) => {
+      if (snap.exists()) {
+        const d = snap.data();
+        setBadgeCfg({ newBadgeDays: String(d.newBadgeDays ?? 14) });
       }
     }, () => {});
     return () => unsub();
@@ -239,6 +270,11 @@ export default function Settings() {
         lunchSurge: num(fees.lunchSurge, 5),
         dinnerSurge: num(fees.dinnerSurge, 5),
         nightSurge: num(fees.nightSurge, 5),
+        maxDeliveryKm: num(fees.maxDeliveryKm, 10),
+        roadFactor: num(fees.roadFactor, 1.35),
+        hubLat: num(fees.hubLat, DEFAULT_HUB.lat),
+        hubLng: num(fees.hubLng, DEFAULT_HUB.lng),
+        requireLocationForPayment: fees.requireLocationForPayment === true,
         updatedBy: adminName || 'admin',
         updatedAt: serverTimestamp(),
       }, { merge: true });
@@ -247,6 +283,24 @@ export default function Settings() {
       setToast(`❌ Save failed — ${e instanceof Error ? e.message : e}`);
     } finally {
       setFeesSaving(false);
+    }
+  };
+
+  const saveBadges = async () => {
+    setBadgeSaving(true);
+    try {
+      const raw = Number(badgeCfg.newBadgeDays);
+      const days = Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 14;
+      await setDoc(doc(db, 'app_settings', 'badges'), {
+        newBadgeDays: days,
+        updatedBy: adminName || 'admin',
+        updatedAt: serverTimestamp(),
+      }, { merge: true });
+      setToast('🏷️ Badge settings saved — the app picks them up live ✅');
+    } catch (e) {
+      setToast(`❌ Save failed — ${e instanceof Error ? e.message : e}`);
+    } finally {
+      setBadgeSaving(false);
     }
   };
 
@@ -663,33 +717,79 @@ export default function Settings() {
         </div>
       </div>
 
+      {/* ── 🏷️ Product Badge Controls (live on the customer app) ── */}
+      <div className="card" style={{ padding: '24px', marginTop: '16px' }}>
+        <h2 style={{ margin: '0 0 4px', fontSize: '18px' }}>🏷️ Product Badge Controls</h2>
+        <p style={{ margin: '0 0 20px', color: '#888', fontSize: '13px' }}>
+          The 🆕 NEW badge appears on its own for this many days after an item is added. Set it to 0 to switch the
+          automatic NEW badge off entirely — you can still tick NEW per product on the Products page. Which badges
+          each product carries is set per item in Products → Edit → More Options.
+        </p>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '16px' }}>
+          <label style={{ fontSize: '13px', fontWeight: 700, flex: 1 }}>
+            🆕 NEW badge duration{' '}
+            <span style={{ color: '#999', fontWeight: 400 }}>(days after the item is added)</span>
+          </label>
+          <input
+            type="number"
+            min="0"
+            value={badgeCfg.newBadgeDays}
+            onChange={(e) => setBadgeCfg({ newBadgeDays: e.target.value })}
+            style={{ width: '110px', padding: '10px 12px', borderRadius: '10px', border: '1px solid #ddd' }}
+          />
+        </div>
+        <button onClick={saveBadges} disabled={badgeSaving} className="btn" style={{ width: '100%', padding: '12px', borderRadius: '10px', cursor: 'pointer', background: '#16A34A', color: '#fff', border: 'none', fontWeight: 800, opacity: badgeSaving ? 0.6 : 1 }}>
+          {badgeSaving ? 'Saving...' : '💾 Save Badge Settings'}
+        </button>
+      </div>
+
       {/* ── 💰 Delivery & Fee Controls (server-driven, live on app + website) ── */}
       <div className="card" style={{ padding: '24px', marginTop: '16px' }}>
         <h2 style={{ margin: '0 0 4px', fontSize: '18px' }}>💰 Delivery & Fee Controls</h2>
         <p style={{ margin: '0 0 20px', color: '#888', fontSize: '13px' }}>
           Ye values app + website par LIVE lagti hain — save karte hi. UI same rahega, sirf numbers badlenge.
+          {' '}Delivery charge ab server par banta hai (Google road distance × per-km), isliye app aur website
+          dono par ek hi number lagega.
         </p>
         {[
           { k: 'baseFee', label: '🛵 Base delivery fee (₹)', hint: '0–3 km tak' },
           { k: 'perKm', label: '📏 Per-km charge (₹/km)', hint: 'har extra km par' },
-          { k: 'freeAbove', label: '🎉 FREE delivery above (₹)', hint: 'is order value par delivery free' },
+          { k: 'freeAbove', label: '🎉 FREE delivery above (₹)', hint: 'is order value par delivery free (surge bhi free)' },
           { k: 'platformFee', label: '🏢 Platform fee (₹)', hint: 'har order par' },
           { k: 'smallOrderFee', label: '📦 Small-order fee (₹)', hint: 'chhote order par extra' },
           { k: 'smallOrderBelow', label: '📦 Small-order below (₹)', hint: 'is value se neeche small fee' },
           { k: 'lunchSurge', label: '🍱 Lunch surge (₹)', hint: '12–3:30 PM' },
           { k: 'dinnerSurge', label: '🌙 Dinner surge (₹)', hint: '7–10:30 PM' },
           { k: 'nightSurge', label: '🌌 Late-night surge (₹)', hint: '11 PM–4 AM' },
+          { k: 'maxDeliveryKm', label: '📐 Maximum delivery distance (km)', hint: 'is se aage order accept nahi hoga — 0 = koi limit nahi' },
+          { k: 'roadFactor', label: '🛣️ Road-distance factor', hint: 'jab Google reachable na ho: seedhi line × ye' },
+          { k: 'hubLat', label: '📍 Kitchen latitude', hint: 'delivery distance isi point se naapi jaati hai' },
+          { k: 'hubLng', label: '📍 Kitchen longitude', hint: 'delivery distance isi point se naapi jaati hai' },
         ].map((f) => (
           <div key={f.k} style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
             <label style={{ fontSize: '13px', fontWeight: 700, flex: 1 }}>{f.label} <span style={{ color: '#999', fontWeight: 400 }}>({f.hint})</span></label>
             <input
               type="number" min="0"
-              value={(fees as Record<string, string>)[f.k]}
+              value={String((fees as unknown as Record<string, string>)[f.k] ?? '')}
               onChange={(e) => setFees({ ...fees, [f.k]: e.target.value })}
               style={{ width: '110px', padding: '10px 12px', borderRadius: '10px', border: '1px solid #ddd' }}
             />
           </div>
         ))}
+        <label style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', margin: '6px 0 16px', padding: '12px 14px', borderRadius: '10px', background: '#FFFBEB', border: '1px solid #FDE68A', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={fees.requireLocationForPayment}
+            onChange={(e) => setFees({ ...fees, requireLocationForPayment: e.target.checked })}
+            style={{ marginTop: '2px' }}
+          />
+          <span style={{ fontSize: '12px', color: '#78350F', lineHeight: 1.5 }}>
+            <strong>🔒 Location ke bina payment block karo</strong><br />
+            ON karne par jis customer ke paas delivery location nahi hai uska payment ruk jayega.
+            Purane app versions (jo location bhejte hi nahi) ka checkout band ho jayega — isliye
+            <strong> naya app update Play Store par live hone ke BAAD hi ON karein</strong>.
+          </span>
+        </label>
         <button onClick={saveFees} disabled={feesSaving} className="btn" style={{ width: '100%', padding: '12px', borderRadius: '10px', cursor: 'pointer', background: '#16A34A', color: '#fff', border: 'none', fontWeight: 800, opacity: feesSaving ? 0.6 : 1 }}>
           {feesSaving ? 'Saving...' : '💾 Save Fee Settings'}
         </button>

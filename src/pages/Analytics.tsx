@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
+import { subscribeUsers } from '../lib/usersStore';
 import { tsToDate } from '../utils/helpers';
 import { EmptyState } from '../components/UI';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, CartesianGrid, Legend } from 'recharts';
@@ -18,8 +19,8 @@ export default function Analytics() {
       setOrders([...ordersData]);
       setLoading(false);
     });
-    const u2 = onSnapshot(collection(db, 'users'), (snap) => {
-      usersData = snap.docs.map((d) => d.data() as Record<string, unknown>);
+    const u2 = subscribeUsers((docs) => {
+      usersData = docs as Record<string, unknown>[];
       setUsers([...usersData]);
     });
     return () => { u1(); u2(); };

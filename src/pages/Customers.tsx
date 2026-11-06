@@ -1,10 +1,11 @@
 import { useEffect, useState, useMemo } from 'react';
-import { collection, query, where, onSnapshot, doc, setDoc, serverTimestamp, addDoc } from 'firebase/firestore';
+import { collection, onSnapshot, doc, setDoc, serverTimestamp, addDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { tsToDate, fmtDate } from '../utils/helpers';
 import { EmptyState, ConfirmDialog, Toast, Pagination } from '../components/UI';
 import type { UserRecord } from '../types';
+import { subscribeUsers } from '../lib/usersStore';
 
 const PAGE_SIZE = 20;
 
@@ -71,20 +72,19 @@ export default function Customers({ globalSearch }: { globalSearch?: string }) {
   const [orderCustomers, setOrderCustomers] = useState<UserRecord[]>([]);
 
   useEffect(() => {
-    const q = query(collection(db, 'users'), where('role', '==', 'customer'));
-    const unsub = onSnapshot(q, (snap) => {
+    return subscribeUsers((docs) => {
       // Merge duplicate users docs by normalized phone (with/without 91).
       // NEWEST write wins: compare updatedAt so a fresh rename ("Anchal")
       // always beats a stale duplicate ("SIPU AMAT") — never longest-wins.
       const map = new Map<string, UserRecord>();
-      snap.docs.forEach((d) => {
-        const data = d.data() as Record<string, unknown>;
-        const clean = normPhone(d.id) || normPhone(data.phone);
+      docs.forEach((data) => {
+        if ((data.role as string) !== 'customer') return;
+        const clean = normPhone(data.id) || normPhone(data.phone);
         if (!clean) return;
         const prev = map.get(clean);
         const name = String(data.name ?? data.fullName ?? '').trim();
         if (!prev) {
-          map.set(clean, { id: clean, ...data, phone: clean, source: 'users' } as UserRecord);
+          map.set(clean, { ...data, id: clean, phone: clean, source: 'users' } as UserRecord);
         } else {
           const prevTs = tsMillis((prev as unknown as { updatedAt?: unknown }).updatedAt);
           const curTs = tsMillis(data.updatedAt);
@@ -100,8 +100,7 @@ export default function Customers({ globalSearch }: { globalSearch?: string }) {
       });
       setUserCustomers([...map.values()]);
       setLoading(false);
-    }, () => setLoading(false));
-    return () => unsub();
+    });
   }, []);
 
   useEffect(() => {

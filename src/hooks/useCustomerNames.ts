@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, onSnapshot } from 'firebase/firestore';
-import { db } from '../firebase';
+import { subscribeUsers } from '../lib/usersStore';
 
 /** Normalize Indian mobile numbers: strip +91/91 so all formats merge. */
 export function normPhone(raw: unknown): string {
@@ -43,13 +42,12 @@ export function useCustomerNames() {
   const [names, setNames] = useState<Map<string, string>>(new Map());
 
   useEffect(() => {
-    const un1 = onSnapshot(collection(db, 'users'), (snap) => {
+    return subscribeUsers((docs) => {
       // Newest write wins per phone — a fresh rename always beats stale docs.
       const best = new Map<string, { name: string; ts: number }>();
-      snap.docs.forEach((d) => {
-        const data = d.data() as Record<string, unknown>;
+      docs.forEach((data) => {
         if ((data.role as string) !== 'customer') return;
-        const clean = normPhone(d.id) || normPhone(data.phone);
+        const clean = normPhone(data.id) || normPhone(data.phone);
         if (!clean) return;
         const name = String(data.name ?? data.fullName ?? '').trim();
         if (!name) return;
@@ -66,8 +64,7 @@ export function useCustomerNames() {
       const next = new Map<string, string>();
       best.forEach((v, k) => next.set(k, v.name));
       setNames(next);
-    }, () => {});
-    return () => un1();
+    });
   }, []);
 
   return names;

@@ -51,6 +51,11 @@ export default function NoticeBoard({ globalSearch }: { globalSearch?: string })
   const [formId, setFormId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<NoticeRow | null>(null);
+  // 🔒 Page-level lock, same screen lock as the wallet page
+  const [unlocked, setUnlocked] = useState(false);
+  const [lockPass, setLockPass] = useState('');
+  const [lockError, setLockError] = useState('');
+  const NOTICE_PIN = 'Bisu@9861';
 
   // 👑 Premium Instant Quick Notice Broadcaster
   const [quickTitle, setQuickTitle] = useState('');
@@ -214,6 +219,7 @@ export default function NoticeBoard({ globalSearch }: { globalSearch?: string })
   };
 
   useEffect(() => {
+    if (!unlocked) return;
     const q = query(collection(db, 'app_notices'), orderBy('updatedAt', 'desc'));
     const unsub = onSnapshot(q, (snap) => {
       setRows(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NoticeRow, 'id'>) })));
@@ -223,7 +229,7 @@ export default function NoticeBoard({ globalSearch }: { globalSearch?: string })
       setLoading(false);
     });
     return () => unsub();
-  }, []);
+  }, [unlocked]);
 
   const activeNotice = useMemo(() => {
     return rows.find((r) => r.isActive) || null;
@@ -372,6 +378,35 @@ export default function NoticeBoard({ globalSearch }: { globalSearch?: string })
       setDeleting(null);
     }
   };
+
+  const tryUnlock = () => {
+    if (lockPass === NOTICE_PIN) { setUnlocked(true); setLockError(''); setLockPass(''); }
+    else setLockError('❌ Wrong notice password.');
+  };
+
+  if (!unlocked) {
+    return (
+      <div className="page">
+        <div className="wallet-vault">
+          <div className="wallet-vault-glow" />
+          <div className="wallet-vault-card">
+            <div className="wallet-vault-icon">📢</div>
+            <p className="wallet-vault-eyebrow">PROTECTED</p>
+            <h3>Notice Board is locked</h3>
+            <p className="wallet-vault-sub">Enter the notice password to view and publish notices.</p>
+            <input
+              className="input wallet-vault-input" type="password" placeholder="••••••••"
+              value={lockPass} onChange={(e) => { setLockPass(e.target.value); setLockError(''); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') tryUnlock(); }}
+              autoFocus autoComplete="off"
+            />
+            {lockError && <p className="wallet-vault-error">{lockError}</p>}
+            <button className="wallet-vault-btn" onClick={tryUnlock}>🔓 Unlock Notice Board</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="notice-page">

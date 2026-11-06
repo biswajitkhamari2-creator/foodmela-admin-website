@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { doc, setDoc, onSnapshot, serverTimestamp, addDoc, collection } from 'firebase/firestore';
+import { doc, setDoc, getDoc, getDocs, query, where, limit, onSnapshot, serverTimestamp, addDoc, collection } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { adminFetch } from '../utils/adminApi';
@@ -39,6 +39,28 @@ export default function OrderDetail() {
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [processing, setProcessing] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  // Real Firestore doc id for the order in the URL. Prepaid orders are keyed by
+  // their gateway txn id while the panel links them by the official FM-NNNNNN
+  // number, so the two differ.
+  const [fsDocId, setFsDocId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!orderId) return;
+    let cancelled = false;
+    (async () => {
+      let resolved = orderId;
+      try {
+        if (!(await getDoc(doc(db, 'orders', orderId))).exists()) {
+          for (const field of ['orderId', 'clientRef']) {
+            const hit = await getDocs(query(collection(db, 'orders'), where(field, '==', orderId), limit(1)));
+            if (!hit.empty) { resolved = hit.docs[0].id; break; }
+          }
+        }
+      } catch { /* keep the id from the URL — the not-found path below handles it */ }
+      if (!cancelled) setFsDocId(resolved);
+    })();
+    return () => { cancelled = true; };
+  }, [orderId]);
 
   const handleOrderAction = async () => {
     if (!confirm || !order) return;
@@ -116,12 +138,12 @@ export default function OrderDetail() {
   };
 
   useEffect(() => {
-    if (!orderId) return;
+    if (!orderId || !fsDocId) return;
     let isMounted = true;
-    const unsub = onSnapshot(doc(db, 'orders', orderId), (snap) => {
+    const unsub = onSnapshot(doc(db, 'orders', fsDocId), (snap) => {
       if (!snap.exists()) {
         // Fallback: check archived_orders in Firestore
-        const unsubArch = onSnapshot(doc(db, 'archived_orders', orderId), (archSnap) => {
+        const unsubArch = onSnapshot(doc(db, 'archived_orders', fsDocId), (archSnap) => {
           if (!archSnap.exists()) {
             // Also try backend archive API
             adminFetch('/api/admin/orders/archived?limit=300')
@@ -189,7 +211,7 @@ export default function OrderDetail() {
       isMounted = false;
       unsub();
     };
-  }, [orderId]);
+  }, [orderId, fsDocId]);
 
   if (loading) return <div className="page"><div className="skeleton" style={{ height: 400 }} /></div>;
   if (notFound || !order) return <div className="page"><div className="empty-state"><div className="empty-icon">🧾</div><h3>Order not found</h3><p>Order {orderId} does not exist in live or archived orders.</p><Link to="/orders" className="btn btn-primary">Back to Orders</Link></div></div>;

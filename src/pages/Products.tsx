@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc, serverTimestamp, addDoc } from 'firebase/firestore';
+import { collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc, serverTimestamp, addDoc, Timestamp } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { compressImage, UPLOAD_CACHE_CONTROL } from '../utils/imageCompress';
 import { db, storage } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { EmptyState, Toast, Pagination, ConfirmDialog } from '../components/UI';
@@ -25,6 +26,57 @@ function presetForCategory(cat: string): string[] {
   if (['beverages'].includes(c)) return ML_PRESET;
   if (['cooked_food', 'fast_food', 'snacks', 'chaat', 'sweets', 'breakfast', 'momos', 'healthy_foods'].includes(c)) return COOKED_PRESET;
   return [...COOKED_PRESET, ...WEIGHT_PRESET, ...PIECE_PRESET];
+}
+
+// ── Product badges ─────────────────────────────────────────────────────────
+// Mirrors lib/core/data/product_badge.dart in the customer app — `wire` is the
+// value persisted in custom_products/{id}.badges, so keep the two in step.
+// Order here is the priority order the app uses when more than two qualify.
+const BADGE_CATALOG: { wire: string; label: string; icon: string; color: string; auto?: string }[] = [
+  { wire: 'discount', label: 'DISCOUNT', icon: '🏷️', color: '#059669', auto: 'Set an MRP above the price and this shows by itself.' },
+  { wire: 'new', label: 'NEW', icon: '🆕', color: '#16A34A', auto: 'Shows by itself for a set number of days after the item is added.' },
+  { wire: 'limited_time', label: 'LIMITED TIME', icon: '⏳', color: '#DC2626', auto: 'Needs an end date below.' },
+  { wire: 'todays_special', label: "TODAY'S SPECIAL", icon: '⭐', color: '#D97706', auto: 'Needs the date below.' },
+  { wire: 'bestseller', label: 'BESTSELLER', icon: '🏆', color: '#B45309', auto: 'Your own claim — the app checks no order data.' },
+  { wire: 'chef_special', label: "CHEF'S SPECIAL", icon: '👨‍🍳', color: '#0F766E' },
+  { wire: 'exclusive', label: 'EXCLUSIVE', icon: '💎', color: '#4338CA' },
+  { wire: 'popular', label: 'POPULAR', icon: '🔥', color: '#E23744' },
+  { wire: 'homemade', label: 'HOMEMADE', icon: '🏠', color: '#7C3AED' },
+  { wire: 'fresh_today', label: 'FRESH TODAY', icon: '🌿', color: '#15803D' },
+];
+
+// A <input type="date"> needs 'YYYY-MM-DD'; Firestore gives us a Timestamp.
+function tsToDate(value: unknown): Date | null {
+  if (!value) return null;
+  if (value instanceof Date) return value;
+  if (typeof value === 'object' && typeof (value as { toDate?: unknown }).toDate === 'function') {
+    return (value as { toDate: () => Date }).toDate();
+  }
+  if (typeof value === 'string' || typeof value === 'number') {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
+function toDateInput(value: unknown): string {
+  const d = tsToDate(value);
+  if (!d) return '';
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${month}-${day}`;
+}
+
+function fromDateInput(value: string): Date | null {
+  if (!value) return null;
+  const d = new Date(`${value}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+// null is meaningful: it clears the field, which is how an admin un-sets a date.
+function toTimestamp(value: string): Timestamp | null {
+  const d = fromDateInput(value);
+  return d ? Timestamp.fromDate(d) : null;
 }
 
 function defaultUnitForCategory(cat: string): string {
@@ -161,9 +213,14 @@ function UnitPicker({
 // Product photo upload — Firebase Storage (product_images/), admin session.
 // No external API key needed; public read so app + website load it directly.
 async function uploadProductPhoto(file: File): Promise<string> {
-  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().slice(0, 4).replace(/[^a-z0-9]/g, '') || 'jpg';
+  // Shrink first: a raw phone photo is 2-3 MB and every customer would download it.
+  const out = await compressImage(file);
+  const ext = (out.name.split('.').pop() || 'jpg').toLowerCase().slice(0, 4).replace(/[^a-z0-9]/g, '') || 'jpg';
   const path = `product_images/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const snap = await uploadBytes(ref(storage, path), file, { contentType: file.type || 'image/jpeg' });
+  const snap = await uploadBytes(ref(storage, path), out, {
+    contentType: out.type || 'image/jpeg',
+    cacheControl: UPLOAD_CACHE_CONTROL,
+  });
   return getDownloadURL(snap.ref);
 }
 
@@ -205,6 +262,11 @@ interface CustomRow {
   dealText?: string;
   description?: string;
   isActive?: boolean;
+  isNew?: boolean;
+  badges?: string[];
+  newUntil?: unknown;
+  specialOn?: unknown;
+  offerEndsAt?: unknown;
 }
 
 const emptyItemForm = {
@@ -225,6 +287,11 @@ const emptyItemForm = {
   dealText: '',
   description: '',
   isActive: true,
+  isNew: false,
+  badges: [] as string[],
+  newUntil: '',
+  specialOn: '',
+  offerEndsAt: '',
   aiPrompt: '',
 };
 
@@ -315,6 +382,11 @@ export default function Products({ globalSearch }: { globalSearch?: string }) {
       dealText: r.dealText ?? '',
       description: r.description ?? '',
       isActive: r.isActive ?? true,
+      isNew: r.isNew ?? false,
+      badges: r.badges ?? [],
+      newUntil: toDateInput(r.newUntil),
+      specialOn: toDateInput(r.specialOn),
+      offerEndsAt: toDateInput(r.offerEndsAt),
       aiPrompt: '',
     });
     setAiPreview('');
@@ -418,6 +490,12 @@ export default function Products({ globalSearch }: { globalSearch?: string }) {
         dealText: form.dealText.trim(),
         description: form.description.trim(),
         isActive: form.isActive,
+        isNew: form.isNew,
+        badges: form.badges,
+        // null clears the field, which is how an admin removes a date again.
+        newUntil: toTimestamp(form.newUntil),
+        specialOn: toTimestamp(form.specialOn),
+        offerEndsAt: toTimestamp(form.offerEndsAt),
         updatedAt: serverTimestamp(),
       };
       const id = formId ?? `custom-${Date.now()}`;
@@ -461,6 +539,28 @@ export default function Products({ globalSearch }: { globalSearch?: string }) {
     setSaving(false);
     setForm(null);
     setFormId(null);
+  };
+
+  // NEW, POPULAR and FRESH TODAY persist as their own long-standing flags in
+  // the app rather than as entries in the badge list — one source of truth each.
+  const isBadgeOn = (wire: string): boolean => {
+    if (!form) return false;
+    if (wire === 'new') return form.isNew;
+    if (wire === 'popular') return form.isPopular;
+    if (wire === 'fresh_today') return form.isFreshToday;
+    return form.badges.includes(wire);
+  };
+
+  const toggleBadge = (wire: string) => {
+    if (!form) return;
+    if (wire === 'new') { setForm({ ...form, isNew: !form.isNew }); return; }
+    if (wire === 'popular') { setForm({ ...form, isPopular: !form.isPopular }); return; }
+    if (wire === 'fresh_today') { setForm({ ...form, isFreshToday: !form.isFreshToday }); return; }
+    const on = form.badges.includes(wire);
+    setForm({
+      ...form,
+      badges: on ? form.badges.filter((b) => b !== wire) : [...form.badges, wire],
+    });
   };
 
   const handleToggleItem = async (r: CustomRow) => {
@@ -869,12 +969,56 @@ export default function Products({ globalSearch }: { globalSearch?: string }) {
                 </div>
 
                 <div className="form-group" style={{ marginBottom: 10 }}>
-                  <label>Badges</label>
+                  <label>
+                    Product badges{' '}
+                    <span style={{ fontWeight: 400, color: '#64748B' }}>(at most 2 show on a card)</span>
+                  </label>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button type="button" className={`chip ${form.isPopular ? 'chip-active' : ''}`} onClick={() => setForm({ ...form, isPopular: !form.isPopular })}>⭐ Popular</button>
-                    <button type="button" className={`chip ${form.isBestDeal ? 'chip-active' : ''}`} onClick={() => setForm({ ...form, isBestDeal: !form.isBestDeal })}>💰 Best Deal</button>
-                    <button type="button" className={`chip ${form.isFreshToday ? 'chip-active' : ''}`} onClick={() => setForm({ ...form, isFreshToday: !form.isFreshToday })}>🌿 Fresh Today</button>
+                    {BADGE_CATALOG.map((b) => {
+                      const auto = b.wire === 'discount';
+                      const on = !auto && isBadgeOn(b.wire);
+                      return (
+                        <button
+                          key={b.wire}
+                          type="button"
+                          disabled={auto}
+                          title={b.auto ?? ''}
+                          className={`chip ${on ? 'chip-active' : ''}`}
+                          style={on ? { background: b.color, color: '#FFF', borderColor: b.color } : undefined}
+                          onClick={() => toggleBadge(b.wire)}
+                        >
+                          {b.icon} {b.label}{auto ? ' · auto' : ''}
+                        </button>
+                      );
+                    })}
                   </div>
+                  <small style={{ color: '#64748B', display: 'block', marginTop: 6 }}>
+                    🏷️ DISCOUNT appears by itself whenever MRP is above the price, and 🆕 NEW appears by itself for
+                    the configured number of days after the item is added. Neither needs picking here.
+                  </small>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 10 }}>
+                  <div className="form-group">
+                    <label>NEW until</label>
+                    <input type="date" value={form.newUntil} onChange={(e) => setForm({ ...form, newUntil: e.target.value })} />
+                    <small style={{ color: '#64748B' }}>Blank = default window</small>
+                  </div>
+                  <div className="form-group">
+                    <label>{"Today's Special on"}</label>
+                    <input type="date" value={form.specialOn} onChange={(e) => setForm({ ...form, specialOn: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label>Limited Time ends</label>
+                    <input type="date" value={form.offerEndsAt} onChange={(e) => setForm({ ...form, offerEndsAt: e.target.value })} />
+                  </div>
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 10 }}>
+                  <label>Best Deal flag <span style={{ fontWeight: 400, color: '#64748B' }}>(separate from the badges above)</span></label>
+                  <button type="button" className={`chip ${form.isBestDeal ? 'chip-active' : ''}`} onClick={() => setForm({ ...form, isBestDeal: !form.isBestDeal })}>
+                    {form.isBestDeal ? '💰 Yes' : 'No'}
+                  </button>
                 </div>
 
                 <div className="form-group" style={{ marginBottom: 10 }}>

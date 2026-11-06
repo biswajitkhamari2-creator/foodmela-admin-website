@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { collection, doc, getDoc, getDocs, onSnapshot, serverTimestamp, setDoc, addDoc } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { compressImage, UPLOAD_CACHE_CONTROL } from '../utils/imageCompress';
 import { db, storage } from '../firebase';
 import { EmptyState, Toast, ConfirmDialog } from '../components/UI';
 
@@ -49,9 +50,15 @@ const emptySection = (order: number): HomeSection => ({
 });
 
 async function uploadMedia(file: File, folder: string): Promise<string> {
-  const ext = (file.name.split('.').pop() || 'png').toLowerCase().slice(0, 4).replace(/[^a-z0-9]/g, '') || 'png';
+  // compressImage returns the file untouched for anything that is not a still
+  // image, so videos and Lottie JSON keep going up exactly as chosen.
+  const out = await compressImage(file);
+  const ext = (out.name.split('.').pop() || 'png').toLowerCase().slice(0, 4).replace(/[^a-z0-9]/g, '') || 'png';
   const path = `home_sections/${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const snap = await uploadBytes(ref(storage, path), file, { contentType: file.type || 'image/png' });
+  const snap = await uploadBytes(ref(storage, path), out, {
+    contentType: out.type || 'image/png',
+    cacheControl: UPLOAD_CACHE_CONTROL,
+  });
   return getDownloadURL(snap.ref);
 }
 
