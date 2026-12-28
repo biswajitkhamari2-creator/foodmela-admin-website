@@ -36,13 +36,11 @@ const logoUrl = '/food_mela_logo.png';
 export default function Sidebar({
   collapsed,
   onToggle,
-  pendingCount,
   onLogout,
   adminName,
 }: {
   collapsed: boolean;
   onToggle: () => void;
-  pendingCount: number;
   onLogout: () => void;
   adminName: string;
 }) {
@@ -50,9 +48,6 @@ export default function Sidebar({
     <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
       <span className="nav-icon-box">{item.icon}</span>
       {!collapsed && <span className="nav-label">{item.label}</span>}
-      {!collapsed && (item.to === '/approvals') && pendingCount > 0 && (
-        <span className="nav-badge">{pendingCount}</span>
-      )}
     </NavLink>
   );
 

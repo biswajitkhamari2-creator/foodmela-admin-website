@@ -1,33 +1,11 @@
 import { useState, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
-import { db } from './firebase';
 import Sidebar from './components/Sidebar';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Orders from './pages/Orders';
-import ArchivedOrders from './pages/ArchivedOrders';
-import OrderDetail from './pages/OrderDetail';
-import Invoices from './pages/Invoices';
-import Payments from './pages/Payments';
-import Products from './pages/Products';
-import Categories from './pages/Categories';
-import Banners from './pages/Banners';
-import HomepageBuilder from './pages/HomepageBuilder';
-import NoticeBoard from './pages/NoticeBoard';
-import Promos from './pages/Promos';
-import Customers from './pages/Customers';
-import Partners from './pages/Partners';
-import Approvals from './pages/Approvals';
-import Earnings from './pages/Earnings';
-import Withdrawals from './pages/Withdrawals';
-import Analytics from './pages/Analytics';
-import ActivityLogs from './pages/ActivityLogs';
-import CallRecordings from './pages/CallRecordings';
-import Reviews from './pages/Reviews';
-import Wallet from './pages/Wallet';
-import Settings from './pages/Settings';
+import ComingSoon from './pages/ComingSoon';
 
 import AdminSplashLoader from './components/AdminSplashLoader';
 
@@ -50,29 +28,11 @@ function useNow() {
 function AdminLayout() {
   const { adminName, logout } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [pendingCount, setPendingCount] = useState(0);
   const [globalSearch, setGlobalSearch] = useState('');
   const now = useNow();
-
-  useEffect(() => {
-    const q = query(collection(db, 'users'), where('role', '==', 'delivery_partner'), where('approvalStatus', '==', 'pending'));
-    const unsub = onSnapshot(q, (snap) => setPendingCount(snap.size));
-    return () => unsub();
-  }, []);
-
-  // Periodic background order watcher & 10-minute auto-archiver trigger
-  useEffect(() => {
-    const runWatch = () => {
-      fetch('https://foodmela.online/api/orders/watch?masterKey=FM_WIPE_ALL_ORDERS_CONFIRMED_2026', {
-        headers: { 'x-master-key': 'FM_WIPE_ALL_ORDERS_CONFIRMED_2026' }
-      }).catch(() => {});
-    };
-    runWatch();
-    const interval = setInterval(runWatch, 60000);
-    return () => clearInterval(interval);
-  }, []);
 
   // Press "/" anywhere to jump to global search
   useEffect(() => {
@@ -116,7 +76,7 @@ function AdminLayout() {
   return (
     <div className="admin-layout">
       <div className={`sidebar-wrap ${mobileOpen ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`}>
-        <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} pendingCount={pendingCount} onLogout={logout} adminName={adminName} />
+        <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} onLogout={logout} adminName={adminName} />
       </div>
       {mobileOpen && <div className="sidebar-overlay" onClick={() => setMobileOpen(false)} />}
       <div className="main-wrap">
@@ -136,9 +96,9 @@ function AdminLayout() {
               <span className="search-icon">🔍</span>
               <input
                 id="global-search-input"
-                placeholder="Search orders, customers, partners..."
+                placeholder="Search orders, name or phone"
                 value={globalSearch}
-                onChange={(e) => setGlobalSearch(e.target.value)}
+                onChange={(e) => { setGlobalSearch(e.target.value); if (location.pathname !== '/orders') navigate('/orders'); }}
               />
               {globalSearch ? (
                 <button className="search-clear" onClick={() => setGlobalSearch('')} title="Clear search">✕</button>
@@ -161,28 +121,7 @@ function AdminLayout() {
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/orders" element={<Orders globalSearch={globalSearch} />} />
-            <Route path="/archived-orders" element={<ArchivedOrders globalSearch={globalSearch} />} />
-            <Route path="/orders/:orderId" element={<OrderDetail />} />
-            <Route path="/invoices" element={<Invoices globalSearch={globalSearch} />} />
-            <Route path="/payments" element={<Payments globalSearch={globalSearch} />} />
-            <Route path="/products" element={<Products globalSearch={globalSearch} />} />
-            <Route path="/categories" element={<Categories />} />
-            <Route path="/banners" element={<Banners globalSearch={globalSearch} />} />
-            <Route path="/homepage" element={<HomepageBuilder />} />
-            <Route path="/notices" element={<NoticeBoard globalSearch={globalSearch} />} />
-            <Route path="/notice-board" element={<NoticeBoard globalSearch={globalSearch} />} />
-            <Route path="/promos" element={<Promos globalSearch={globalSearch} />} />
-            <Route path="/customers" element={<Customers globalSearch={globalSearch} />} />
-            <Route path="/partners" element={<Partners globalSearch={globalSearch} />} />
-            <Route path="/approvals" element={<Approvals />} />
-            <Route path="/earnings" element={<Earnings />} />
-            <Route path="/withdrawals" element={<Withdrawals />} />
-            <Route path="/analytics" element={<Analytics />} />
-            <Route path="/calls" element={<CallRecordings globalSearch={globalSearch} />} />
-            <Route path="/reviews" element={<Reviews globalSearch={globalSearch} />} />
-            <Route path="/wallet" element={<Wallet globalSearch={globalSearch} />} />
-            <Route path="/logs" element={<ActivityLogs />} />
-            <Route path="/settings" element={<Settings />} />
+            <Route path="*" element={<ComingSoon />} />
           </Routes>
           </div>
         </div>

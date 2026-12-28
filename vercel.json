@@ -4,7 +4,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://foodmela.online/api/:path*" },
+    { "source": "/api/:path*", "destination": "https://sabkuch.sabkuch-backend.workers.dev/api/:path*" },
     { "source": "/assets/(.*)", "destination": "/assets/$1" },
     { "source": "/((?!assets/|.*\\..*).*)", "destination": "/index.html" }
   ]
