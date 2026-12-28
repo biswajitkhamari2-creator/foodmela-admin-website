@@ -1,0 +1,45 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap');
+
+/* Every colour, font and corner of the admin panel. Change them here only. */
+:root {
+  /* Surfaces */
+  --bg: #f8fafc;
+  --card: #ffffff;
+  --hover: #f1f5f9;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+
+  /* Text */
+  --ink: #0f172a;
+  --ink2: #475569;
+  --muted: #64748b;
+
+  /* Orange: the things you press. Navy: the top bar. */
+  --brand: #c2410c;
+  --brand-dark: #0f172a;
+  --brand-soft: #fff7ed;
+  --on-brand: #ffffff;
+
+  /* Where you are, and what is waiting to be saved */
+  --highlight: #e54a15;
+  --highlight-soft: #fff7ed;
+  --on-highlight: #ffffff;
+
+  /* Status */
+  --green: oklch(0.46 0.11 152);
+  --green-soft: oklch(0.945 0.045 152);
+  --amber: oklch(0.48 0.1 70);
+  --amber-soft: oklch(0.945 0.062 88);
+  --red: oklch(0.5 0.18 27);
+  --red-soft: oklch(0.942 0.035 27);
+  --blue: oklch(0.47 0.14 262);
+  --blue-soft: oklch(0.94 0.032 262);
+  --purple: oklch(0.47 0.14 305);
+  --purple-soft: oklch(0.942 0.032 305);
+  --off: #cbd5e1;
+
+  --radius: 10px;
+  --shadow: 0 1px 2px oklch(0.3 0.03 80 / 0.07), 0 1px 4px oklch(0.3 0.03 80 / 0.05);
+  --body: 'IBM Plex Sans', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+}
