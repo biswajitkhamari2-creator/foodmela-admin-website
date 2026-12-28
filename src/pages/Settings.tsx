@@ -7,9 +7,11 @@ import { Toast } from '../components/UI';
 
 // Backend lives at foodmela.online (admin site is static-only —
 // same-origin /api/* on Vercel returns 405 for POST).
-const BACKEND_BASE =
-  (import.meta.env.VITE_BACKEND_URL as string | undefined)?.replace(/\/$/, '')
-  ?? 'https://foodmela.online';
+// Production always calls same-origin /api (vercel.json rewrites it to the backend),
+// so a leftover VITE_BACKEND_URL can't send the browser cross-origin into CORS.
+const BACKEND_BASE: string = import.meta.env.PROD
+  ? ''
+  : (import.meta.env.VITE_BACKEND_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
 // The kitchen every delivery distance is measured from: Birmaharajpur town,
 // Odisha 767018. It is NOT 20.8747,84.0734 — Google labels that point

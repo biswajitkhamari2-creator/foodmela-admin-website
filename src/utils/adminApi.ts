@@ -4,10 +4,11 @@
 // ID token. The token is cached in sessionStorage for the tab session.
 import { auth } from '../firebase';
 
-const BACKEND_BASE =
-  (import.meta as unknown as { env?: Record<string, string> }).env
-    ?.VITE_BACKEND_URL
-  ?? (import.meta.env.PROD ? '' : 'https://food-mela-backend.vercel.app');
+// Production always calls same-origin /api (vercel.json rewrites it to the backend),
+// so a leftover VITE_BACKEND_URL can't send the browser cross-origin into CORS.
+const BACKEND_BASE: string = import.meta.env.PROD
+  ? ''
+  : (import.meta.env.VITE_BACKEND_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
 let _cached: string | null = null;
 

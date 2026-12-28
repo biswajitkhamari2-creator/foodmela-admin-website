@@ -7,6 +7,7 @@ export default defineConfig({
   // so assets must resolve under /, not /admin/. (The /admin/ sub-path build
   // belongs to the merged single-domain setup, not this deployment.)
   base: '/',
-  server: { port: 5174, host: true },
-  preview: { port: 4174 },
+  // Same-origin /api in dev and preview too, mirroring the vercel.json rewrite.
+  server: { port: 5174, host: true, proxy: { '/api': { target: 'https://foodmela.online', changeOrigin: true } } },
+  preview: { port: 4174, proxy: { '/api': { target: 'https://foodmela.online', changeOrigin: true } } },
 });

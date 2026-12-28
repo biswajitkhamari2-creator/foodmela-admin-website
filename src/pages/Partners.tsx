@@ -7,9 +7,11 @@ import { db, firebaseConfig as FIREBASE_CONFIG } from '../firebase';
 
 // Same-domain backend: foodmela.online/api in production, VITE_BACKEND_URL
 // override for local dev, legacy vercel.app URL as last resort.
-const BACKEND_BASE =
-  (import.meta.env.VITE_BACKEND_URL as string | undefined)?.replace(/\/$/, '')
-  ?? (import.meta.env.PROD ? '' : 'https://food-mela-backend.vercel.app');
+// Production always calls same-origin /api (vercel.json rewrites it to the backend),
+// so a leftover VITE_BACKEND_URL can't send the browser cross-origin into CORS.
+const BACKEND_BASE: string = import.meta.env.PROD
+  ? ''
+  : (import.meta.env.VITE_BACKEND_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 import { useAuth } from '../contexts/AuthContext';
 import { EmptyState, ConfirmDialog, Toast, Pagination } from '../components/UI';
 import type { UserRecord } from '../types';
