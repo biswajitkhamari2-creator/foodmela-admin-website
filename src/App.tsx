@@ -30,6 +30,7 @@ import Wallet from './pages/Wallet';
 import Settings from './pages/Settings';
 
 import AdminSplashLoader from './components/AdminSplashLoader';
+import { adminFetch } from './utils/adminApi';
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { isAdmin, loading } = useAuth();
@@ -65,9 +66,7 @@ function AdminLayout() {
   // Periodic background order watcher & 10-minute auto-archiver trigger
   useEffect(() => {
     const runWatch = () => {
-      fetch('https://foodmela.online/api/orders/watch?masterKey=FM_WIPE_ALL_ORDERS_CONFIRMED_2026', {
-        headers: { 'x-master-key': 'FM_WIPE_ALL_ORDERS_CONFIRMED_2026' }
-      }).catch(() => {});
+      adminFetch('/api/orders/watch').catch(() => {});
     };
     runWatch();
     const interval = setInterval(runWatch, 60000);
