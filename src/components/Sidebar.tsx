@@ -31,6 +31,11 @@ const moreItems = [
   { to: '/settings', label: 'Settings', icon: '⚙️' },
 ];
 
+const recruitmentItems = [
+  { to: '/recruitment/jobs', label: 'Job Positions', icon: '💼' },
+  { to: '/recruitment/applications', label: 'Job Applications', icon: '📄' },
+];
+
 const logoUrl = '/food_mela_logo.png';
 
 export default function Sidebar({
@@ -82,6 +87,8 @@ export default function Sidebar({
         {growthItems.map((item) => renderItem(item))}
         {!collapsed && <div className="nav-section"><span>MANAGE</span></div>}
         {moreItems.map((item) => renderItem(item))}
+        {!collapsed && <div className="nav-section"><span>RECRUITMENT MANAGEMENT</span></div>}
+        {recruitmentItems.map((item) => renderItem(item))}
       </nav>
 
       <div className="sidebar-footer">

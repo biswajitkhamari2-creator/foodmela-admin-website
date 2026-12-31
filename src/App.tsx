@@ -28,6 +28,8 @@ import CallRecordings from './pages/CallRecordings';
 import Reviews from './pages/Reviews';
 import Wallet from './pages/Wallet';
 import Settings from './pages/Settings';
+import RecruitmentJobs from './pages/RecruitmentJobs';
+import RecruitmentApplications from './pages/RecruitmentApplications';
 
 import AdminSplashLoader from './components/AdminSplashLoader';
 
@@ -183,6 +185,8 @@ function AdminLayout() {
             <Route path="/wallet" element={<Wallet globalSearch={globalSearch} />} />
             <Route path="/logs" element={<ActivityLogs />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/recruitment/jobs" element={<RecruitmentJobs />} />
+            <Route path="/recruitment/applications" element={<RecruitmentApplications />} />
           </Routes>
           </div>
         </div>
